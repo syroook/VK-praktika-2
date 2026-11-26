@@ -1,0 +1,49 @@
+name: p2-stream-v2
+
+x-python: &python
+  image: p2-stream-v2:local
+  environment:
+    DATABASE_URL: postgresql://telemetry:telemetry_demo@db:5432/telemetry
+    PYTHONUNBUFFERED: "1"
+
+services:
+  db:
+    image: postgres:17.12-bookworm
+    environment:
+      POSTGRES_DB: telemetry
+      POSTGRES_USER: telemetry
+      POSTGRES_PASSWORD: telemetry_demo
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "telemetry", "-d", "telemetry"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - stream_data:/var/lib/postgresql/data
+
+  api:
+    <<: *python
+    build: .
+    command: ["python", "telemetry.py", "serve"]
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1::8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  batch:
+    <<: *python
+    pull_policy: never
+    restart: on-failure
+    command: ["python", "telemetry.py", "batch-loop"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  stream_data:
